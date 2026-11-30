@@ -1,10 +1,11 @@
 import type { OutgoingLineMessage } from "../types/line";
+import { DEFAULT_QUICK_REPLY } from "../line/templates";
 
 export interface ModuleConfig {
   id: string;
   name: string;
   icon: string;
-  category: "生活管家" | "交通出行" | "智慧分析" | "系統監控";
+  category: "財經快報" | "生活管家" | "交通出行" | "智慧分析" | "系統監控";
   description: string;
   example: string;
   enabled_for: ("personal" | "work")[];
@@ -17,6 +18,17 @@ export interface ModuleConfig {
  * simply by updating the `enabled_for` array!
  */
 export const MODULES_REGISTRY: ModuleConfig[] = [
+  {
+    id: "taiwan_stock_briefing",
+    name: "📈 台股收盤與三大法人快報",
+    icon: "📈",
+    category: "財經快報",
+    description:
+      "串接證交所 (TWSE) 與期交所 (TAIFEX) 官方盤後數據，提供加權指數漲跌、成交量、三大法人（外資/投信/自營商）現貨買賣超、外資台指期淨口數、重點權值股與 AI 盤後摘要。週一～週五 15:30 自動推播，也可隨時輸入關鍵字即時查詢（當日法人籌碼約 15:00～15:30 公布）。",
+    example: "台股 / 大盤 / 三大法人 / 外資買賣 / 法人籌碼",
+    enabled_for: ["personal", "work"],
+    keywords: ["台股", "大盤", "股市", "收盤", "股票", "三大法人", "外資買賣", "投信買賣", "法人籌碼"]
+  },
   {
     id: "ocr_drive_vault",
     name: "📸 拍照單據 OCR 與雲端硬碟歸檔",
@@ -150,7 +162,7 @@ export function createFeatureListFlexMessage(botType: "personal" | "work" = "per
         margin: "xs",
         contents: [
           { type: "text", text: "範例：", size: "xxs", color: "#94A3B8", flex: 1 },
-          { type: "text", text: `「${m.example}」`, size: "xxs", color: "#3B82F6", flex: 4 }
+          { type: "text", text: `「${m.example}」`, size: "xxs", color: "#3B82F6", flex: 4, wrap: true }
         ]
       }
     ]
@@ -204,12 +216,13 @@ export function createFeatureListFlexMessage(botType: "personal" | "work" = "per
             height: "sm",
             action: {
               type: "message",
-              label: "🚲 找周邊YouBike",
-              text: "幫我找附近的 YouBike"
+              label: "📈 立即查台股",
+              text: "台股"
             }
           }
         ]
       }
-    }
+    },
+    quickReply: DEFAULT_QUICK_REPLY
   };
 }

@@ -1,7 +1,5 @@
 import { formatForLineMessage } from "../utils/lineFormatter";
-
 import { getTaiwanTimeString } from "../utils/time";
-
 import { ModelLoadBalancer } from "./modelPool";
 
 export interface SearchResultItem {
@@ -18,10 +16,17 @@ export interface SearchResponse {
   summary: string;
 }
 
+export interface SearchOptions {
+  days?: number;
+  topic?: "general" | "news";
+}
+
 export async function executeTavilySearch(
   query: string,
   apiKey: string,
-  geminiKey?: string
+  geminiKey?: string,
+  summaryPrompt?: string,
+  options?: SearchOptions
 ): Promise<SearchResponse> {
   if (!apiKey) {
     return {
@@ -32,17 +37,21 @@ export async function executeTavilySearch(
   }
 
   try {
+    const payload: Record<string, unknown> = {
+      api_key: apiKey,
+      query,
+      include_answer: true,
+      max_results: 8,
+      search_depth: "basic"
+    };
+    if (options?.topic) payload.topic = options.topic;
+    if (options?.days) payload.days = options.days;
+
     const res = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(8000), // 8s timeout
-      body: JSON.stringify({
-        api_key: apiKey,
-        query,
-        include_answer: true,
-        max_results: 8,
-        search_depth: "basic"
-      })
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify(payload)
     });
 
     if (!res.ok) {
@@ -64,13 +73,13 @@ export async function executeTavilySearch(
     let finalSummary = "";
 
     // Always synthesize with Gemini in Traditional Chinese + Bullet points if key available
-    if (geminiKey && (results.length > 0 || data.answer)) {
-      finalSummary = await synthesizeWithGemini(query, results, data.answer, geminiKey);
+    if (geminiKey && (results.length > 0 || data.answer || summaryPrompt)) {
+      finalSummary = await synthesizeWithGemini(query, results, data.answer, geminiKey, summaryPrompt);
     }
 
     if (!finalSummary) {
       if (results.length > 0) {
-        finalSummary = results.map((r, i) => `• [${r.title}]\n  ${r.content}`).join("\n\n");
+        finalSummary = results.slice(0, 4).map((r) => `• ${r.title}`).join("\n");
       } else if (data.answer) {
         finalSummary = data.answer;
       } else {
@@ -98,14 +107,48 @@ async function synthesizeWithGemini(
   query: string,
   results: SearchResultItem[],
   rawAnswer: string | undefined,
-  geminiKey: string
+  geminiKey: string,
+  summaryPrompt?: string
 ): Promise<string> {
   try {
     const contextParts = results.map((r, i) => `[來源 ${i + 1}: ${r.title}]\n${r.content}`);
-    if (rawAnswer) {
+    if (rawAnswer && !summaryPrompt) {
       contextParts.unshift(`[初步搜尋摘要]\n${rawAnswer}`);
     }
     const context = contextParts.join("\n\n");
+
+    // If a custom summaryPrompt (e.g. Ground-Truth anchored stock briefing) is provided, synthesize directly with strict adherence
+    if (summaryPrompt) {
+      const directPrompt = `${summaryPrompt}\n\n【網路新聞補充素材（若與上方官方基準數據矛盾，一律以官方基準數據為準）】：\n${context || "（無額外新聞素材）"}`;
+      const chain = ModelLoadBalancer.getModelChain("balanced");
+      for (const modelId of chain) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: AbortSignal.timeout(14000),
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: directPrompt }] }],
+                generationConfig: { temperature: 0.2 }
+              })
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+            };
+            const parts = data.candidates?.[0]?.content?.parts || [];
+            const ans = (parts.filter((p) => !p.thought).map((p) => p.text || "").join("\n") || parts.map((p) => p.text || "").join("\n")).trim();
+            if (ans) return formatForLineMessage(ans);
+          }
+        } catch (err) {
+          console.warn(`[SearchTool] Custom prompt synthesis failed on ${modelId}:`, err);
+        }
+      }
+      return "";
+    }
 
     // ── STAGE 1: Use Gemma 4 31B to digest and organize raw search sources ──
     let gemmaOrganizedNotes = "";
@@ -123,12 +166,12 @@ ${context}
       const gemmaRes = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent?key=${geminiKey}`,
         {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(10000), // 10s timeout for Gemma
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: gemmaPrompt }] }]
-        })
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: gemmaPrompt }] }]
+          })
         }
       );
 
@@ -163,19 +206,18 @@ ${finalInputContext}
    • 🔍 重點整理 (3~5 點，條列清晰說明)
    • 💡 結論或建議 (1 句話)`;
 
-    // Balanced Pool alternates evenly across Strong and Light Gemini models
     const chain = ModelLoadBalancer.getModelChain("balanced");
     for (const modelId of chain) {
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`,
           {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(14000), // 14s timeout per Gemini candidate
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: finalGeminiPrompt }] }]
-          })
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(14000),
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: finalGeminiPrompt }] }]
+            })
           }
         );
 

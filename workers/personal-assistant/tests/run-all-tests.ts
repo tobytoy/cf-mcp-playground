@@ -6,8 +6,8 @@ import { DiscordLogger } from "../src/tools/discordLogger";
 import { getEnabledModules, createFeatureListFlexMessage } from "../src/config/modules";
 import { getNearbyTransportContext } from "../src/tools/tdxTransport";
 import { getTaiwanWeatherForecast } from "../src/tools/weather";
-import { createLocationTransportFlexMessage, createPromoProjectsFlexMessage, createRssFeedFlexMessage, createGithubBriefingFlexMessage } from "../src/line/templates";
-import { fetchMorningFinanceSnapshot, fetchTaiwanStockSnapshot } from "../src/tools/financeData";
+import { createLocationTransportFlexMessage, createPromoProjectsFlexMessage, createRssFeedFlexMessage, createGithubBriefingFlexMessage, createStockBriefingFlexMessage } from "../src/line/templates";
+import { fetchMorningFinanceSnapshot, fetchTaiwanStockSnapshot, fetchTaiwanMarketReport } from "../src/tools/financeData";
 import { getRssFeed } from "../src/tools/rssReader";
 import { getThematicConfig, fetchFindARepoData, formatActivityBadge, formatVelocityBadge } from "../src/tools/findarepo";
 import { app } from "../src/index";
@@ -168,10 +168,12 @@ async function main() {
   // 3. Declarative Modules
   console.log("▶ Testing Declarative Module System...");
   const modules = getEnabledModules("personal");
-  if (modules.length < 9) throw new Error(`Expected at least 9 personal modules, got ${modules.length}`);
+  if (modules.length < 10) throw new Error(`Expected at least 10 personal modules, got ${modules.length}`);
+  const hasStockModule = modules.some((m) => m.id === "taiwan_stock_briefing");
+  if (!hasStockModule) throw new Error("taiwan_stock_briefing module not found in personal modules registry");
   const hasRssModule = modules.some((m) => m.id === "rss_reader");
   if (!hasRssModule) throw new Error("rss_reader module not found in personal modules registry");
-  console.log(`  ✔ Loaded ${modules.length} active personal modules (including rss_reader):`, modules.map((m) => m.name));
+  console.log(`  ✔ Loaded ${modules.length} active personal modules (including taiwan_stock_briefing & rss_reader):`, modules.map((m) => m.name));
   const flex = createFeatureListFlexMessage("personal");
   if (flex.type !== "flex") throw new Error("Feature list flex message malformed");
   console.log("  ✔ Feature list Flex Card successfully built!\n");
@@ -210,15 +212,33 @@ async function main() {
   console.log(`  ✔ Combined Card built with: Weather(${weather.condition} ${weather.minTemp}~${weather.maxTemp}°C) + ${transport.youbikes.length} YouBike stations`);
   console.log(`  ✔ Smart Tip: ${transport.transitTips[0]}\n`);
 
-  // 7. Finance Data Snapshot
-  console.log("▶ Testing Finance Data Snapshot (US + TW Stocks + Crypto)...");
+  // 7. Finance Data Snapshot & Official TWSE/TAIFEX Institutional Report
+  console.log("▶ Testing Finance Data Snapshot (US + TWSE Official + Institutional Flows)...");
   const morningFinance = await fetchMorningFinanceSnapshot();
   if (morningFinance.usStocks.length === 0 || morningFinance.crypto.length === 0) throw new Error("Morning finance empty");
-  console.log(`  ✔ US Stocks: ${morningFinance.usStocks.map(s => s.name).join(", ")}`);
-  console.log(`  ✔ Crypto: ${morningFinance.crypto.map(c => `${c.name} $${c.priceUsd}`).join(", ")}`);
-  const twStocks = await fetchTaiwanStockSnapshot();
-  if (twStocks.length === 0) throw new Error("Taiwan stocks empty");
-  console.log(`  ✔ Taiwan Stocks: ${twStocks.map(s => `${s.name} ${s.price}`).join(", ")}\n`);
+  console.log(`  ✔ US Stocks: ${morningFinance.usStocks.map((s) => `${s.name} ${s.price} (${s.change >= 0 ? "+" : ""}${s.changePercent}%)`).join(", ")}`);
+  console.log(`  ✔ Crypto: ${morningFinance.crypto.map((c) => `${c.name} $${c.priceUsd}`).join(", ")}`);
+  const twReport = await fetchTaiwanMarketReport();
+  if (twReport.quotes.length < 4 || twReport.taiex.price <= 0) throw new Error("Taiwan market report incomplete");
+  console.log(`  ✔ TWSE Trading Date: ${twReport.tradingDate} | TAIEX: ${twReport.taiex.price} (${twReport.taiex.change >= 0 ? "+" : ""}${twReport.taiex.change} pts / ${twReport.taiex.changePercent}%) | Turnover: ${twReport.turnoverBillion} 億`);
+  console.log(`  ✔ Key Stocks: ${twReport.quotes.slice(1).map((s) => `${s.name} ${s.price} (${s.change >= 0 ? "+" : ""}${s.change})`).join(", ")}`);
+  if (twReport.institutionalCash) {
+    const ic = twReport.institutionalCash;
+    console.log(`  ✔ Institutional Cash (億): 外資 ${ic.foreignNetBillion} | 投信 ${ic.trustNetBillion} | 自營 ${ic.dealerTotalBillion} | 合計 ${ic.totalNetBillion}`);
+  }
+  if (twReport.institutionalFutures) {
+    const f = twReport.institutionalFutures;
+    console.log(`  ✔ Institutional TXF OI (口): 外資 ${f.foreignNetOi} (${f.foreignOiChange >= 0 ? "+" : ""}${f.foreignOiChange}) | 投信 ${f.trustNetOi}`);
+  }
+  const stockFlex = createStockBriefingFlexMessage({
+    dateStr: twReport.tradingDate,
+    timeStr: "15:30",
+    quotes: twReport.quotes,
+    summary: "• 測試盤後摘要重點",
+    report: twReport
+  });
+  if (stockFlex.type !== "flex") throw new Error("Stock flex message malformed");
+  console.log(`  ✔ Stock Briefing Flex Card built: ${stockFlex.altText}\n`);
   // 8. MOTC RSS Feed & Intelligence Hub
   console.log("▶ Testing MOTC RSS Feed & Intelligence Hub (CSV Parser & Flex Message)...");
   const feed = await getRssFeed({ limit: 5 });

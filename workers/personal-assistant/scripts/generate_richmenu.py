@@ -15,11 +15,11 @@ def generate_menu():
 
     cards = [
         {
-            "tag": "TODOS / TASKS",
-            "title": "生活待辦",
-            "sub": "待辦事項 • Sheet 同步",
-            "accent": "#4F46E5",
-            "bg": "#1E1B4B"
+            "tag": "TW STOCKS",
+            "title": "台股快報",
+            "sub": "大盤指數 • 三大法人籌碼",
+            "accent": "#EF4444",
+            "bg": "#450A0A"
         },
         {
             "tag": "TRANSPORT",
@@ -90,7 +90,7 @@ def generate_menu():
         btn_y1 = y2 - 130
         btn_y2 = y2 - 40
         draw.rounded_rectangle([x1 + 50, btn_y1, x2 - 50, btn_y2], radius=24, fill="#0F172A", outline=c["accent"], width=3)
-        draw.text((x1 + 220, btn_y1 + 24), "點 擊 啟 動  ➔", font=font_btn, fill=c["accent"])
+        draw.text((x1 + 220, btn_y1 + 24), "點 擊 啟 動  →", font=font_btn, fill=c["accent"])
 
     out_path = "workers/personal-assistant/src/assets/richmenu.png"
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

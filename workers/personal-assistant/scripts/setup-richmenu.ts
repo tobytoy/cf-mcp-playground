@@ -81,7 +81,7 @@ async function main() {
     areas: [
       {
         bounds: { x: 0, y: 0, width: 833, height: 843 },
-        action: { type: "message", text: "查看待辦事項" }
+        action: { type: "message", text: "台股" }
       },
       {
         bounds: { x: 833, y: 0, width: 834, height: 843 },

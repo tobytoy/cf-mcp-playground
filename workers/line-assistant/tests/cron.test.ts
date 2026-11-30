@@ -1,4 +1,5 @@
-import { fetchMorningFinanceSnapshot, fetchTaiwanStockSnapshot } from "../src/tools/financeData";
+import { fetchMorningFinanceSnapshot, fetchTaiwanMarketReport } from "../src/tools/financeData";
+import { createStockBriefingFlexMessage } from "../src/line/templates";
 import { fetchTrendingGitHubRepos } from "../src/cron/githubBriefing";
 import { NeedleClassifier } from "../src/classifier/needle";
 import type { Env } from "../src/types/env";
@@ -16,11 +17,29 @@ export async function testCronAndMarketBriefings(): Promise<void> {
     console.log(`     • ${c.name} (${c.symbol}): $${c.priceUsd.toLocaleString()} USD (${c.changePercent24h >= 0 ? "+" : ""}${c.changePercent24h}%)`);
   }
 
-  // 2. Test Taiwan Stock Market Snapshot
-  const twStocks = await fetchTaiwanStockSnapshot();
-  console.log(`  ✔ Taiwan Stocks fetched: ${twStocks.length} symbols`);
-  for (const s of twStocks) {
-    console.log(`     • ${s.name} (${s.symbol}): ${s.price} (${s.changePercent >= 0 ? "+" : ""}${s.changePercent}%)`);
+  // 2. Test Taiwan Stock Market & Institutional Report (TWSE + TAIFEX)
+  const twReport = await fetchTaiwanMarketReport();
+  console.log(`  ✔ Taiwan Market Report (${twReport.tradingDate}): ${twReport.quotes.length} symbols, Turnover: ${twReport.turnoverBillion} 億`);
+  for (const s of twReport.quotes) {
+    console.log(`     • ${s.name} (${s.symbol}): ${s.price} (${s.change >= 0 ? "+" : ""}${s.change} / ${s.changePercent >= 0 ? "+" : ""}${s.changePercent}%)`);
+  }
+  if (twReport.institutionalCash) {
+    const c = twReport.institutionalCash;
+    console.log(`     • 三大法人現貨(億): 外資 ${c.foreignNetBillion} | 投信 ${c.trustNetBillion} | 自營 ${c.dealerTotalBillion} | 合計 ${c.totalNetBillion}`);
+  }
+  if (twReport.institutionalFutures) {
+    const f = twReport.institutionalFutures;
+    console.log(`     • 台指期未平倉(口): 外資 ${f.foreignNetOi} (${f.foreignOiChange >= 0 ? "+" : ""}${f.foreignOiChange}) | 投信 ${f.trustNetOi}`);
+  }
+  const stockFlex = createStockBriefingFlexMessage({
+    dateStr: twReport.tradingDate,
+    timeStr: "15:30",
+    quotes: twReport.quotes,
+    summary: "• 測試摘要",
+    report: twReport
+  });
+  if (stockFlex.type !== "flex") {
+    throw new Error("Stock briefing Flex card malformed!");
   }
 
   // 3. Test GitHub Trending Repos

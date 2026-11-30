@@ -2,6 +2,7 @@ import type { OutgoingLineMessage, LineQuickReply } from "../types/line";
 import type { OcrResult } from "../tools/ocrDriveVault";
 import type { PersonalTodoItem } from "../tools/personalTodo";
 import type { RssFeedResult } from "../tools/rssReader";
+import type { TaiwanMarketReport } from "../tools/financeData";
 
 export const DEFAULT_QUICK_REPLY: LineQuickReply = {
   items: [
@@ -24,8 +25,8 @@ export const DEFAULT_QUICK_REPLY: LineQuickReply = {
       type: "action",
       action: {
         type: "message",
-        label: "📝 生活待辦",
-        text: "查看待辦"
+        label: "📈 台股快報",
+        text: "台股"
       }
     },
     {
@@ -127,14 +128,14 @@ export function createDashboardFlexMessage(): OutgoingLineMessage {
               {
                 type: "box",
                 layout: "vertical",
-                backgroundColor: "#EEF2FF",
+                backgroundColor: "#FEF2F2",
                 paddingAll: "md",
                 cornerRadius: "10px",
                 flex: 1,
-                action: { type: "message", text: "查看待辦清單" },
+                action: { type: "message", text: "台股" },
                 contents: [
-                  { type: "text", text: "📝 生活待辦", weight: "bold", size: "sm", color: "#3730A3" },
-                  { type: "text", text: "查看與新增待辦", size: "xxs", color: "#6366F1", margin: "xs" }
+                  { type: "text", text: "📈 台股快報", weight: "bold", size: "sm", color: "#991B1B" },
+                  { type: "text", text: "大盤指數與三大法人", size: "xxs", color: "#DC2626", margin: "xs" }
                 ]
               },
               {
@@ -1312,10 +1313,10 @@ export function createMorningBriefingFlexMessage(info: {
       { type: "text", text: `$${s.price}`, size: "xs", color: "#0F172A", align: "end", flex: 2 },
       {
         type: "text",
-        text: `${s.changePercent >= 0 ? "+" : ""}${s.changePercent}%`,
+        text: `${s.changePercent >= 0 ? "▲ +" : "▼ "}${s.changePercent.toFixed(2)}%`,
         size: "xs",
         weight: "bold",
-        color: s.changePercent >= 0 ? "#059669" : "#DC2626",
+        color: s.changePercent >= 0 ? "#DC2626" : "#059669",
         align: "end",
         flex: 2
       }
@@ -1330,10 +1331,10 @@ export function createMorningBriefingFlexMessage(info: {
       { type: "text", text: `$${c.priceUsd.toLocaleString()}`, size: "xs", color: "#0F172A", align: "end", flex: 2 },
       {
         type: "text",
-        text: `${c.changePercent24h >= 0 ? "+" : ""}${c.changePercent24h}%`,
+        text: `${c.changePercent24h >= 0 ? "▲ +" : "▼ "}${c.changePercent24h.toFixed(2)}%`,
         size: "xs",
         weight: "bold",
-        color: c.changePercent24h >= 0 ? "#059669" : "#DC2626",
+        color: c.changePercent24h >= 0 ? "#DC2626" : "#059669",
         align: "end",
         flex: 2
       }
@@ -1438,44 +1439,248 @@ export function createStockBriefingFlexMessage(info: {
   timeStr: string;
   quotes: Array<{ symbol: string; name: string; price: number; change: number; changePercent: number }>;
   summary: string;
+  report?: TaiwanMarketReport;
 }): OutgoingLineMessage {
-  const quoteBoxes = info.quotes.map((q) => {
-    const isUp = q.change >= 0;
-    const color = isUp ? "#DC2626" : "#059669";
+  const report = info.report;
+  const taiex = report?.taiex || info.quotes.find((q) => q.symbol === "^TWII") || info.quotes[0];
+  const stockList = (report?.quotes || info.quotes).filter((q) => q.symbol !== "^TWII");
+
+  const taiexDiff = taiex ? taiex.change : 0;
+  const isTaiexUp = taiexDiff > 0;
+  const isTaiexFlat = taiexDiff === 0;
+  const headerBg = isTaiexFlat ? "#334155" : isTaiexUp ? "#BE123C" : "#047857";
+  const taiexColor = isTaiexFlat ? "#475569" : isTaiexUp ? "#DC2626" : "#059669";
+  const taiexDirWord = isTaiexFlat ? "平盤" : isTaiexUp ? "▲ 漲" : "▼ 跌";
+  const taiexSign = isTaiexUp ? "+" : "";
+
+  const tradingDateLabel = report?.tradingDate || info.dateStr;
+  const marketStateBadge = report
+    ? !report.isMarketOpenToday
+      ? "⚠️ 今日休市（最近交易日數據）"
+      : report.isIntraday
+      ? "⚡ 盤中即時行情"
+      : "15:30 盤後法人定案"
+    : "盤後定案";
+
+  // 1. 大盤核心看板 (Hero Box)
+  const heroContents: Array<Record<string, unknown>> = [];
+  if (taiex) {
+    heroContents.push(
+      {
+        type: "box",
+        layout: "baseline",
+        contents: [
+          { type: "text", text: "加權指數", size: "xs", weight: "bold", color: "#475569", flex: 3 },
+          {
+            type: "text",
+            text: taiex.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            size: "xl",
+            weight: "bold",
+            color: taiexColor,
+            align: "end",
+            flex: 5
+          }
+        ]
+      },
+      {
+        type: "box",
+        layout: "horizontal",
+        margin: "xs",
+        contents: [
+          {
+            type: "text",
+            text: `${taiexDirWord} ${Math.abs(taiex.change).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 點 (${taiexSign}${taiex.changePercent.toFixed(2)}%)`,
+            size: "xs",
+            weight: "bold",
+            color: taiexColor,
+            flex: 5
+          },
+          ...(report?.turnoverBillion
+            ? [
+                {
+                  type: "text",
+                  text: `成交 ${report.turnoverBillion.toLocaleString("en-US")} 億`,
+                  size: "xs",
+                  weight: "bold",
+                  color: "#334155",
+                  align: "end",
+                  flex: 3
+                }
+              ]
+            : [])
+        ]
+      }
+    );
+
+    if (report?.breadth) {
+      const b = report.breadth;
+      heroContents.push({
+        type: "text",
+        text: `上市家數：漲 ${b.upCount}(漲停${b.limitUpCount}) ｜ 跌 ${b.downCount}(跌停${b.limitDownCount}) ｜ 平 ${b.unchangedCount}`,
+        size: "xxs",
+        color: "#64748B",
+        margin: "xs",
+        wrap: true
+      });
+    }
+  }
+
+  // 2. 權值股與 ETF 表現
+  const quoteBoxes = stockList.map((q) => {
+    const isUp = q.change > 0;
+    const isFlat = q.change === 0;
+    const color = isFlat ? "#64748B" : isUp ? "#DC2626" : "#059669";
+    const arrow = isFlat ? "━ " : isUp ? "▲ +" : "▼ ";
+    const pctSign = isUp ? "+" : "";
+    const cleanCode = q.symbol.replace(".TW", "");
     return {
       type: "box",
       layout: "horizontal",
       margin: "sm",
       contents: [
-        { type: "text", text: `${q.name} (${q.symbol.replace(".TW", "")})`, size: "xs", color: "#1E293B", flex: 3 },
-        { type: "text", text: `${q.price}`, size: "xs", weight: "bold", color: "#0F172A", align: "end", flex: 2 },
+        { type: "text", text: `${q.name} (${cleanCode})`, size: "xs", color: "#1E293B", flex: 4 },
+        { type: "text", text: `${q.price.toLocaleString("en-US")}`, size: "xs", weight: "bold", color: "#0F172A", align: "end", flex: 2 },
         {
           type: "text",
-          text: `${isUp ? "▲ +" : "▼ "}${q.changePercent.toFixed(2)}%`,
-          size: "xs",
+          text: `${arrow}${q.change} (${pctSign}${q.changePercent.toFixed(2)}%)`,
+          size: "xxs",
           weight: "bold",
           color,
           align: "end",
-          flex: 2
+          flex: 4
         }
       ]
     };
   });
 
+  // 3. 三大法人現貨買賣超 (億元)
+  const formatFlowRow = (label: string, valBillion: number, bold = false) => {
+    const isBuy = valBillion > 0;
+    const isZero = valBillion === 0;
+    const color = isZero ? "#64748B" : isBuy ? "#DC2626" : "#059669";
+    const actionWord = isZero ? "持平 0.00" : isBuy ? `▲ 買超 +${valBillion.toFixed(2)}` : `▼ 賣超 ${valBillion.toFixed(2)}`;
+    return {
+      type: "box",
+      layout: "horizontal",
+      margin: "xs",
+      contents: [
+        { type: "text", text: label, size: "xs", color: bold ? "#0F172A" : "#334155", weight: bold ? "bold" : "regular", flex: 4 },
+        { type: "text", text: `${actionWord} 億`, size: "xs", color, weight: "bold", align: "end", flex: 5 }
+      ]
+    };
+  };
+
+  const institutionalSection: Array<Record<string, unknown>> = [
+    { type: "separator", margin: "md" },
+    { type: "text", text: "🏛️ 三大法人現貨買賣超（證交所官方）", weight: "bold", size: "xs", color: "#0F172A", margin: "md" }
+  ];
+
+  if (report?.institutionalCash) {
+    const c = report.institutionalCash;
+    institutionalSection.push(
+      formatFlowRow("🌍 外資及陸資", c.foreignNetBillion),
+      formatFlowRow("🏦 投信法人", c.trustNetBillion),
+      formatFlowRow("💼 自營商合計", c.dealerTotalBillion),
+      {
+        type: "text",
+        text: `   ↳ 自行買賣 ${c.dealerSelfBillion >= 0 ? "+" : ""}${c.dealerSelfBillion.toFixed(2)} 億 ｜ 避險 ${c.dealerHedgeBillion >= 0 ? "+" : ""}${c.dealerHedgeBillion.toFixed(2)} 億`,
+        size: "xxs",
+        color: "#64748B",
+        margin: "xs"
+      },
+      formatFlowRow("📊 三大法人合計", c.totalNetBillion, true)
+    );
+  } else {
+    institutionalSection.push({
+      type: "text",
+      text: "⏳ 當日盤後法人買賣金額統計尚未出爐（證交所約 15:05～15:30 公布）",
+      size: "xxs",
+      color: "#64748B",
+      margin: "xs",
+      wrap: true
+    });
+  }
+
+  // 4. 台指期三大法人未平倉動向 (口)
+  if (report?.institutionalFutures) {
+    const f = report.institutionalFutures;
+    const fmtOiDiff = (d: number) => (d >= 0 ? `+${d.toLocaleString("en-US")}` : d.toLocaleString("en-US"));
+    const foreignColor = f.foreignNetOi >= 0 ? "#DC2626" : "#059669";
+    institutionalSection.push(
+      { type: "separator", margin: "md" },
+      { type: "text", text: "⚡ 台指期三大法人未平倉淨額（期交所）", weight: "bold", size: "xs", color: "#0F172A", margin: "md" },
+      {
+        type: "box",
+        layout: "horizontal",
+        margin: "xs",
+        contents: [
+          { type: "text", text: "🌍 外資未平倉", size: "xs", color: "#334155", flex: 3 },
+          {
+            type: "text",
+            text: `${f.foreignNetOi >= 0 ? "淨多單 +" : "淨空單 "}${f.foreignNetOi.toLocaleString("en-US")} 口 (${fmtOiDiff(f.foreignOiChange)})`,
+            size: "xs",
+            weight: "bold",
+            color: foreignColor,
+            align: "end",
+            flex: 6
+          }
+        ]
+      },
+      {
+        type: "text",
+        text: `🏦 投信 ${f.trustNetOi >= 0 ? "+" : ""}${f.trustNetOi.toLocaleString("en-US")} 口 (${fmtOiDiff(f.trustOiChange)}) ｜ 💼 自營 ${f.dealerNetOi >= 0 ? "+" : ""}${f.dealerNetOi.toLocaleString("en-US")} 口 (${fmtOiDiff(f.dealerOiChange)})`,
+        size: "xxs",
+        color: "#475569",
+        margin: "xs",
+        wrap: true
+      }
+    );
+  }
+
+  // 5. 外資 / 投信個股買賣超排行 (若證交所 T86 已出爐)
+  if (report?.topStocks) {
+    const ts = report.topStocks;
+    const fmtList = (arr: Array<{ name: string; netLots: number }>) =>
+      arr.map((i) => `${i.name}(${i.netLots > 0 ? "+" : ""}${i.netLots.toLocaleString("en-US")})`).join("、");
+    institutionalSection.push(
+      { type: "separator", margin: "md" },
+      { type: "text", text: "🎯 法人個股買賣超前茅（單位：張）", weight: "bold", size: "xs", color: "#0F172A", margin: "md" },
+      ...(ts.foreignBuy.length > 0
+        ? [{ type: "text", text: `🔴 外資買超：${fmtList(ts.foreignBuy)}`, size: "xxs", color: "#B91C1C", margin: "xs", wrap: true }]
+        : []),
+      ...(ts.foreignSell.length > 0
+        ? [{ type: "text", text: `🟢 外資賣超：${fmtList(ts.foreignSell)}`, size: "xxs", color: "#047857", margin: "xs", wrap: true }]
+        : []),
+      ...(ts.trustBuy.length > 0
+        ? [{ type: "text", text: `🔴 投信買超：${fmtList(ts.trustBuy)}`, size: "xxs", color: "#B91C1C", margin: "xs", wrap: true }]
+        : [])
+    );
+  }
+
+  const altHeadline = taiex
+    ? `${tradingDateLabel} 加權 ${taiex.price.toLocaleString("en-US")} (${taiexDirWord} ${Math.abs(taiex.change)} 點)`
+    : `${tradingDateLabel} 台股收盤與三大法人籌碼`;
+
   return {
     type: "flex",
-    altText: `📈 【台股收盤行情】${info.dateStr} 15:00 加權指數與權值股`,
+    altText: `📈 【台股收盤快報】${altHeadline}`,
     contents: {
       type: "bubble",
       size: "giga",
       header: {
         type: "box",
         layout: "vertical",
-        backgroundColor: "#DC2626",
+        backgroundColor: headerBg,
         paddingAll: "lg",
         contents: [
-          { type: "text", text: "📈 007 台股收盤行情快報", color: "#FFFFFF", weight: "bold", size: "md" },
-          { type: "text", text: ` 台灣時間 ${info.dateStr} ${info.timeStr}`, color: "#FEE2E2", size: "xs", margin: "xs" }
+          { type: "text", text: "📈 007 台股收盤與法人籌碼快報", color: "#FFFFFF", weight: "bold", size: "md" },
+          {
+            type: "text",
+            text: `📅 交易日 ${tradingDateLabel} ｜ ${marketStateBadge}`,
+            color: "#F1F5F9",
+            size: "xs",
+            margin: "xs"
+          }
         ]
       },
       body: {
@@ -1483,11 +1688,24 @@ export function createStockBriefingFlexMessage(info: {
         layout: "vertical",
         paddingAll: "lg",
         contents: [
-          { type: "text", text: "📊 今日台股權值大盤表現：", weight: "bold", size: "xs", color: "#64748B" },
+          ...(heroContents.length > 0
+            ? [
+                {
+                  type: "box",
+                  layout: "vertical",
+                  backgroundColor: "#F8FAFC",
+                  cornerRadius: "md",
+                  paddingAll: "md",
+                  contents: heroContents
+                }
+              ]
+            : []),
+          { type: "text", text: "🏢 權值指標股表現（紅漲綠跌）：", weight: "bold", size: "xs", color: "#64748B", margin: "md" },
           ...quoteBoxes,
+          ...institutionalSection,
           { type: "separator", margin: "md" },
-          { type: "text", text: "💡 法人動向與盤後總結：", weight: "bold", size: "xs", color: "#DC2626", margin: "md" },
-          { type: "text", text: info.summary, wrap: true, size: "xs", color: "#334155", margin: "sm" }
+          { type: "text", text: "💡 盤面焦點與法人操作解析：", weight: "bold", size: "xs", color: headerBg, margin: "md" },
+          { type: "text", text: (info.summary || "").trim().slice(0, 1800) || "暫無盤後重點摘要。", wrap: true, size: "xs", color: "#334155", margin: "sm" }
         ]
       }
     },

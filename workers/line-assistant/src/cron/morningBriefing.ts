@@ -8,7 +8,7 @@ import { createMorningBriefingFlexMessage } from "../line/templates";
 import { getTaiwanDateOnly, getTaiwanShortTime } from "../utils/time";
 
 export async function executeMorningBriefing(env: Env, customUserId?: string): Promise<boolean> {
-  const userId = customUserId || env.ALLOWED_USER_ID;
+  const userId = customUserId || env.ALLOWED_USER_ID?.split(",")[0]?.trim();
   if (!userId) {
     console.warn("[MorningBriefing] No user ID configured, skipping push.");
     return false;

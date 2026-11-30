@@ -164,7 +164,10 @@ export class NeedleClassifier {
     }
 
     // 7. Real-time Search Pattern Match -> search_web
-    if (/^(搜尋|查一下|查詢|即時|最新|search)/i.test(prompt) || /(即時新聞|股價|今日行情|重大新聞)/i.test(prompt)) {
+    if (
+      /^(搜尋|查一下|查詢|即時|最新|search)/i.test(prompt) ||
+      (!(/(台股|大盤|三大法人|外資|投信)/i.test(prompt)) && /(即時新聞|股價|今日行情|重大新聞)/i.test(prompt))
+    ) {
       const query = prompt.replace(/^(搜尋|查一下|查詢|即時|最新|search)[:：\s]*/i, "").trim();
       return {
         tool: "search_web",
@@ -262,7 +265,7 @@ export class NeedleClassifier {
       };
     }
 
-    if (/(台股|大盤|收盤|股市|股票|三大法人|台股收盤)/i.test(prompt)) {
+    if (/(台股|大盤|收盤|股市|股票|三大法人|外資買賣|投信買賣|法人籌碼|台股收盤)/i.test(prompt)) {
       return {
         tool: "briefing_stock",
         arguments: {},

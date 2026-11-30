@@ -129,7 +129,7 @@ export class NeedleClassifier {
     }
 
     // 5b. Stock & Morning Briefings
-    if (/(台股|大盤|股市|收盤|股票)/i.test(trimmed)) {
+    if (/(台股|大盤|股市|收盤|股票|三大法人|外資買賣|投信買賣|法人籌碼)/i.test(trimmed)) {
       return {
         tool: "briefing_stock",
         arguments: {},
